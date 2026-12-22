@@ -1,77 +1,160 @@
+import re
+from urllib.parse import quote, urlsplit
 
 import httpx
 from fastapi import HTTPException
-from app.config import GITHUB_TOKEN
+
+from app.config import (
+    GITHUB_REQUEST_TIMEOUT_SECONDS,
+    GITHUB_TOKEN,
+    MAX_CONTEXT_CHARS,
+    MAX_FILE_CHARS,
+    MAX_FILES_PER_AUDIT,
+)
+
 
 API_HOST = "api.github.com"
 RAW_HOST = "raw.githubusercontent.com"
+OWNER_REPO_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?$")
 
 
 def parse_github_url(repo_url: str) -> tuple[str, str]:
-    clean = repo_url.strip().rstrip("/").removesuffix(".git")
-    parts = clean.split("/")
-    if len(parts) < 2 or "github.com" not in clean.lower():
+    try:
+        parsed = urlsplit(repo_url.strip())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository URL.") from exc
+
+    if parsed.scheme not in ("http", "https") or parsed.hostname not in ("github.com", "www.github.com"):
         raise HTTPException(status_code=422, detail="Invalid GitHub repository URL.")
-    return parts[-2], parts[-1]
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository URL.")
+
+    parts = [part for part in parsed.path.split("/") if part]
+    if len(parts) != 2:
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository URL.")
+
+    owner, repo = parts
+    repo = repo.removesuffix(".git")
+    if not OWNER_REPO_PATTERN.fullmatch(owner) or not re.fullmatch(r"^[A-Za-z0-9_.-]{1,100}$", repo):
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository URL.")
+    return owner, repo
+
+
+def _github_headers() -> dict[str, str]:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "RepoArena-AI",
+    }
+    if GITHUB_TOKEN:
+        headers["Authorization"] = f"Bearer {GITHUB_TOKEN}"
+    return headers
+
+
+def _raise_github_error(response: httpx.Response) -> None:
+    if response.status_code == 401:
+        raise HTTPException(status_code=401, detail="Invalid GitHub token.")
+    if response.status_code == 403:
+        raise HTTPException(status_code=403, detail="GitHub access is forbidden or its API rate limit was reached.")
+    if response.status_code == 404:
+        raise HTTPException(status_code=404, detail="Repository not found or not public.")
+    if response.status_code == 429:
+        raise HTTPException(status_code=429, detail="GitHub API rate limit reached.")
+    if response.status_code >= 500:
+        raise HTTPException(status_code=502, detail="GitHub is temporarily unavailable.")
 
 
 async def fetch_repository_files(repo_url: str) -> tuple[str, list[str], str]:
     owner, repo = parse_github_url(repo_url)
     full_name = f"{owner}/{repo}"
-
-    headers = {"Accept": "application/vnd.github.v3+json"}
-    if GITHUB_TOKEN and GITHUB_TOKEN.strip():
-        headers["Authorization"] = f"Bearer {GITHUB_TOKEN.strip()}"
-
     repo_endpoint = f"https://{API_HOST}/repos/{full_name}"
 
-    async with httpx.AsyncClient(timeout=20.0, headers=headers) as client:
-        repo_resp = await client.get(repo_endpoint)
-        if repo_resp.status_code == 401:
-            raise HTTPException(status_code=401, detail="Invalid GITHUB_TOKEN in .env file.")
-        if repo_resp.status_code == 404:
-            raise HTTPException(status_code=404, detail="Repository not found or not public.")
-        if repo_resp.status_code == 429:
-            raise HTTPException(status_code=429, detail="GitHub API rate limit reached.")
-        if repo_resp.status_code != 200:
-            raise HTTPException(status_code=502, detail=f"GitHub API error: {repo_resp.status_code}")
+    try:
+        async with httpx.AsyncClient(
+            timeout=GITHUB_REQUEST_TIMEOUT_SECONDS,
+            headers=_github_headers(),
+            follow_redirects=False,
+        ) as client:
+            repo_resp = await client.get(repo_endpoint)
+            _raise_github_error(repo_resp)
+            if repo_resp.status_code != 200:
+                raise HTTPException(status_code=502, detail="Failed to reach GitHub.")
+            try:
+                repo_data = repo_resp.json()
+            except ValueError as exc:
+                raise HTTPException(status_code=502, detail="GitHub returned an invalid response.") from exc
 
-        default_branch = repo_resp.json().get("default_branch", "main")
-        tree_endpoint = f"https://{API_HOST}/repos/{full_name}/git/trees/{default_branch}?recursive=1"
-        tree_resp = await client.get(tree_endpoint)
-        if tree_resp.status_code != 200:
-            raise HTTPException(status_code=502, detail="Could not read repository file tree.")
+            default_branch = repo_data.get("default_branch")
+            if not isinstance(default_branch, str) or not default_branch:
+                raise HTTPException(status_code=502, detail="GitHub returned an invalid repository response.")
 
-        tree = tree_resp.json().get("tree", [])
-        allowed_ext = (".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".java", ".md")
-        ignored_prefixes = ("node_modules/", ".git/", "venv/", ".venv/", "__pycache__/", "dist/", "build/")
+            tree_endpoint = f"https://{API_HOST}/repos/{full_name}/git/trees/{quote(default_branch, safe='')}"
+            tree_resp = await client.get(tree_endpoint, params={"recursive": "1"})
+            _raise_github_error(tree_resp)
+            if tree_resp.status_code != 200:
+                raise HTTPException(status_code=502, detail="Could not read repository file tree.")
+            try:
+                tree_data = tree_resp.json()
+            except ValueError as exc:
+                raise HTTPException(status_code=502, detail="GitHub returned an invalid file tree.") from exc
 
-        candidate_files = [
-            item["path"]
-            for item in tree
-            if item.get("type") == "blob"
-            and item["path"].lower().endswith(allowed_ext)
-            and not any(item["path"].startswith(prefix) for prefix in ignored_prefixes)
-        ]
+            if tree_data.get("truncated"):
+                raise HTTPException(status_code=422, detail="Repository tree is too large to audit safely.")
 
-        readme_files = [f for f in candidate_files if f.lower().endswith("readme.md")][:1]
-        code_files = [f for f in candidate_files if not f.lower().endswith("readme.md")][:5]
-        selected_paths = readme_files + code_files
+            tree = tree_data.get("tree")
+            if not isinstance(tree, list):
+                raise HTTPException(status_code=502, detail="GitHub returned an invalid file tree.")
 
-        if not selected_paths:
-            raise HTTPException(status_code=422, detail="No supported source files found in repository.")
+            allowed_ext = (".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".java", ".md")
+            ignored_prefixes = (
+                "node_modules/",
+                ".git/",
+                "venv/",
+                ".venv/",
+                "__pycache__/",
+                "dist/",
+                "build/",
+            )
+            candidate_files = []
+            for item in tree:
+                if not isinstance(item, dict):
+                    continue
+                path = item.get("path")
+                if not isinstance(path, str):
+                    continue
+                lowered = path.lower()
+                if (
+                    item.get("type") == "blob"
+                    and lowered.endswith(allowed_ext)
+                    and not any(path.startswith(prefix) for prefix in ignored_prefixes)
+                    and ".." not in path
+                ):
+                    candidate_files.append(path)
 
-        analyzed_files: list[str] = []
-        snippets: list[str] = []
+            readme_files = [path for path in candidate_files if path.lower().endswith("readme.md")][:1]
+            code_files = [path for path in candidate_files if not path.lower().endswith("readme.md")]
+            selected_paths = (readme_files + code_files)[:MAX_FILES_PER_AUDIT]
+            if not selected_paths:
+                raise HTTPException(status_code=422, detail="No supported source files found in repository.")
 
-        for path in selected_paths:
-            raw_url = f"https://{RAW_HOST}/{full_name}/{default_branch}/{path}"
-            file_resp = await client.get(raw_url)
-            if file_resp.status_code == 200:
-                analyzed_files.append(path)
-                snippets.append(f"--- FILE: {path} ---\n{file_resp.text[:3500]}")
+            analyzed_files: list[str] = []
+            snippets: list[str] = []
+            remaining = MAX_CONTEXT_CHARS
+            for path in selected_paths:
+                if remaining <= 0:
+                    break
+                raw_url = f"https://{RAW_HOST}/{full_name}/{quote(default_branch, safe='')}/{quote(path, safe='/')}"
+                file_resp = await client.get(raw_url)
+                if file_resp.status_code == 200:
+                    text = file_resp.text[:min(MAX_FILE_CHARS, remaining)]
+                    analyzed_files.append(path)
+                    snippets.append(f"--- FILE: {path} ---\n{text}")
+                    remaining -= len(text)
 
-        if not snippets:
-            raise HTTPException(status_code=502, detail="Unable to download repository file contents.")
-
-        return full_name, analyzed_files, "\n\n".join(snippets)
+            if not snippets:
+                raise HTTPException(status_code=502, detail="Unable to download repository file contents.")
+            return full_name, analyzed_files, "\n\n".join(snippets)
+    except HTTPException:
+        raise
+    except (httpx.TimeoutException, httpx.RequestError):
+        raise HTTPException(status_code=502, detail="Could not reach GitHub.")
