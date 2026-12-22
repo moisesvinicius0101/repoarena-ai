@@ -1,8 +1,10 @@
 
-
 import httpx
 from fastapi import HTTPException
 from app.config import GITHUB_TOKEN
+
+API_HOST = "api.github.com"
+RAW_HOST = "raw.githubusercontent.com"
 
 
 def parse_github_url(repo_url: str) -> tuple[str, str]:
@@ -18,22 +20,25 @@ async def fetch_repository_files(repo_url: str) -> tuple[str, list[str], str]:
     full_name = f"{owner}/{repo}"
 
     headers = {"Accept": "application/vnd.github.v3+json"}
-    if GITHUB_TOKEN:
-        headers["Authorization"] = f"Bearer {GITHUB_TOKEN}"
+    if GITHUB_TOKEN and GITHUB_TOKEN.strip():
+        headers["Authorization"] = f"Bearer {GITHUB_TOKEN.strip()}"
+
+    repo_endpoint = f"https://{API_HOST}/repos/{full_name}"
 
     async with httpx.AsyncClient(timeout=20.0, headers=headers) as client:
-        repo_resp = await client.get(f"https://github.com{full_name}")
+        repo_resp = await client.get(repo_endpoint)
+        if repo_resp.status_code == 401:
+            raise HTTPException(status_code=401, detail="Invalid GITHUB_TOKEN in .env file.")
         if repo_resp.status_code == 404:
             raise HTTPException(status_code=404, detail="Repository not found or not public.")
         if repo_resp.status_code == 429:
             raise HTTPException(status_code=429, detail="GitHub API rate limit reached.")
         if repo_resp.status_code != 200:
-            raise HTTPException(status_code=502, detail="Failed to reach GitHub API.")
+            raise HTTPException(status_code=502, detail=f"GitHub API error: {repo_resp.status_code}")
 
         default_branch = repo_resp.json().get("default_branch", "main")
-        tree_resp = await client.get(
-            f"https://github.com{full_name}/git/trees/{default_branch}?recursive=1"
-        )
+        tree_endpoint = f"https://{API_HOST}/repos/{full_name}/git/trees/{default_branch}?recursive=1"
+        tree_resp = await client.get(tree_endpoint)
         if tree_resp.status_code != 200:
             raise HTTPException(status_code=502, detail="Could not read repository file tree.")
 
@@ -60,7 +65,7 @@ async def fetch_repository_files(repo_url: str) -> tuple[str, list[str], str]:
         snippets: list[str] = []
 
         for path in selected_paths:
-            raw_url = f"https://githubusercontent.com{full_name}/{default_branch}/{path}"
+            raw_url = f"https://{RAW_HOST}/{full_name}/{default_branch}/{path}"
             file_resp = await client.get(raw_url)
             if file_resp.status_code == 200:
                 analyzed_files.append(path)
