@@ -91,10 +91,24 @@ uvicorn app.main:app --reload
 - `CORS_ALLOWED_ORIGINS`: comma-separated browser origins.
 - `GITHUB_REQUEST_TIMEOUT_SECONDS`: GitHub timeout.
 - `LLM_REQUEST_TIMEOUT_SECONDS`: LLM timeout.
+- `LLM_MAX_RETRIES`: bounded provider retry count.
+- `LLM_RETRY_INITIAL_SECONDS`, `LLM_RETRY_MAX_SECONDS`: retry backoff bounds.
+- `LLM_MIN_INTERVAL_SECONDS`: shared process-local minimum interval between LLM calls.
+- `LLM_MAX_CONCURRENT_REQUESTS`: shared process-local LLM concurrency limit.
+- `LLM_CIRCUIT_COOLDOWN_SECONDS`: recovery cooldown after a daily-limit circuit opens.
+- `LLM_MAX_INPUT_TOKENS_ESTIMATE`: conservative input budget (approximately 4 characters per token).
+- `LLM_SECURITY_MAX_OUTPUT_TOKENS`, `LLM_ARCHITECT_MAX_OUTPUT_TOKENS`, `LLM_RECRUITER_MAX_OUTPUT_TOKENS`: per-agent output limits.
 - `MAX_FILES_PER_AUDIT`: maximum selected files.
 - `MAX_FILE_CHARS`: maximum characters read per file.
 - `MAX_CONTEXT_CHARS`: maximum repository context.
 - `MAX_AUDITS_PER_IP_PER_HOUR`: process-local audit limit.
+
+No tokenizer for the configured Groq model is pinned in the project. Input limits use
+a rough character-based approximation (approximately four characters per estimated
+token, rounded up), not exact model tokenization. Code-heavy or multilingual text
+can differ substantially from this estimate. This is a coarse budget guard, not an exact
+provider limit calculation. Context that exceeds the limit is rejected explicitly
+rather than silently truncated.
 
 ## API
 
