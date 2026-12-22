@@ -23,6 +23,11 @@ Client -> FastAPI /feedback -> validated audit/finding association -> SQLite
 - `app/schemas.py` defines Pydantic API and agent-response contracts.
 - `app/memory.py` persists audits and feedback in SQLite.
 - `app/main.py` exposes API endpoints, CORS, concurrency, and local request limits.
+- Audit responses include repository coverage lists for discovered, analyzed, excluded,
+  truncated, and unavailable files. Partial coverage must not be interpreted as repository absence.
+- Security and architecture findings include evidence classifications:
+  `verified`, `documented`, `unverified`, or `contradicted`.
+- Recruiter rubric scores are weighted in the backend; LLM assessments are proposals, not the final score.
 
 ## Agents
 

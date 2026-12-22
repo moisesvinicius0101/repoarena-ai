@@ -17,6 +17,7 @@ from app.schemas import (
     AuditResponse,
     FeedbackRequest,
     FeedbackResponse,
+    RepositoryCoverage,
 )
 
 app = FastAPI(
@@ -73,16 +74,27 @@ async def audit_repository(payload: AuditRequest, request: Request):
     _check_audit_rate_limit(request)
     audit_id = f"aud_{uuid.uuid4().hex[:12]}"
     async with _audit_semaphore:
-        repository, files_analyzed, code_context = await fetch_repository_files(str(payload.repo_url))
-        security, architecture, recruiter = await run_multi_agent_audit(code_context)
-    register_audit(audit_id, repository, security, architecture, recruiter)
+        evidence = await fetch_repository_files(str(payload.repo_url))
+        security, architecture, recruiter = await run_multi_agent_audit(
+            evidence.code_context,
+            coverage=evidence,
+        )
+    coverage = RepositoryCoverage(
+        files_discovered=evidence.files_discovered,
+        files_analyzed=evidence.files_analyzed,
+        files_excluded=evidence.files_excluded,
+        files_truncated=evidence.files_truncated,
+        files_not_available=evidence.files_not_available,
+    )
+    register_audit(audit_id, evidence.repository, security, architecture, recruiter)
     return AuditResponse(
         audit_id=audit_id,
-        repository=repository,
-        files_analyzed=files_analyzed,
+        repository=evidence.repository,
+        files_analyzed=evidence.files_analyzed,
         security=security,
         architecture=architecture,
         recruiter=recruiter,
+        coverage=coverage,
     )
 
 
