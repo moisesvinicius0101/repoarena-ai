@@ -21,6 +21,17 @@ class AuditRequest(BaseModel):
         return value
 
 
+EvidenceClassification = Literal["verified", "documented", "unverified", "contradicted"]
+
+
+class RepositoryCoverage(BaseModel):
+    files_discovered: List[str] = Field(default_factory=list)
+    files_analyzed: List[str] = Field(default_factory=list)
+    files_excluded: List[str] = Field(default_factory=list)
+    files_truncated: List[str] = Field(default_factory=list)
+    files_not_available: List[str] = Field(default_factory=list)
+
+
 class SecurityFinding(BaseModel):
     finding_id: str = Field(min_length=1, max_length=64)
     severity: Literal["low", "medium", "high", "critical"]
@@ -29,6 +40,7 @@ class SecurityFinding(BaseModel):
     file: str = Field(min_length=1, max_length=500)
     line: Optional[int] = Field(default=None, ge=1)
     cwe: Optional[str] = Field(default=None, max_length=32)
+    evidence_classification: EvidenceClassification = "verified"
     evidence: str = Field(min_length=1, max_length=3000)
     attack_scenario: str = Field(min_length=1, max_length=3000)
     patch: str = Field(min_length=1, max_length=5000)
@@ -46,6 +58,7 @@ class ArchitectureFinding(BaseModel):
     finding_type: Literal["actual_problem", "improvement_opportunity"]
     title: str = Field(min_length=1, max_length=200)
     file: str = Field(min_length=1, max_length=500)
+    evidence_classification: EvidenceClassification = "verified"
     evidence: str = Field(min_length=1, max_length=3000)
     recommendation: str = Field(min_length=1, max_length=3000)
 
@@ -65,6 +78,7 @@ class RubricCriterion(BaseModel):
     ]
     weight_percent: int = Field(ge=0, le=100)
     score: int = Field(ge=0, le=100)
+    evidence_classification: EvidenceClassification = "unverified"
     rationale: str = Field(min_length=1, max_length=2000)
 
 
@@ -91,9 +105,6 @@ class RecruiterReport(BaseModel):
             raise ValueError("rubric must contain each of the five scoring criteria exactly once")
         if sum(item.weight_percent for item in self.rubric) != 100:
             raise ValueError("rubric weights must total 100 percent")
-        weighted_score = round(sum(item.score * item.weight_percent for item in self.rubric) / 100)
-        if abs(weighted_score - self.portfolio_readiness_score) > 1:
-            raise ValueError("portfolio_readiness_score must equal the weighted rubric score")
         return self
 
 
@@ -104,6 +115,7 @@ class AuditResponse(BaseModel):
     security: SecurityReport
     architecture: ArchitectureReport
     recruiter: RecruiterReport
+    coverage: RepositoryCoverage = Field(default_factory=RepositoryCoverage)
 
 
 class FeedbackRequest(BaseModel):

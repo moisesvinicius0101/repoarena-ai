@@ -1,4 +1,5 @@
 import re
+from dataclasses import dataclass, field
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -16,6 +17,17 @@ from app.config import (
 API_HOST = "api.github.com"
 RAW_HOST = "raw.githubusercontent.com"
 OWNER_REPO_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?$")
+
+
+@dataclass
+class RepositoryEvidence:
+    repository: str
+    files_analyzed: list[str]
+    code_context: str
+    files_discovered: list[str] = field(default_factory=list)
+    files_excluded: list[str] = field(default_factory=list)
+    files_truncated: list[str] = field(default_factory=list)
+    files_not_available: list[str] = field(default_factory=list)
 
 
 def parse_github_url(repo_url: str) -> tuple[str, str]:
@@ -64,7 +76,7 @@ def _raise_github_error(response: httpx.Response) -> None:
         raise HTTPException(status_code=502, detail="GitHub is temporarily unavailable.")
 
 
-async def fetch_repository_files(repo_url: str) -> tuple[str, list[str], str]:
+async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
     owner, repo = parse_github_url(repo_url)
     full_name = f"{owner}/{repo}"
     repo_endpoint = f"https://{API_HOST}/repos/{full_name}"
@@ -115,7 +127,9 @@ async def fetch_repository_files(repo_url: str) -> tuple[str, list[str], str]:
                 "dist/",
                 "build/",
             )
+            discovered_files: list[str] = []
             candidate_files = []
+            excluded_files: list[str] = []
             for item in tree:
                 if not isinstance(item, dict):
                     continue
@@ -123,37 +137,56 @@ async def fetch_repository_files(repo_url: str) -> tuple[str, list[str], str]:
                 if not isinstance(path, str):
                     continue
                 lowered = path.lower()
+                if item.get("type") != "blob":
+                    continue
+                discovered_files.append(path)
                 if (
-                    item.get("type") == "blob"
-                    and lowered.endswith(allowed_ext)
-                    and not any(path.startswith(prefix) for prefix in ignored_prefixes)
-                    and ".." not in path
+                    not lowered.endswith(allowed_ext)
+                    or any(path.startswith(prefix) for prefix in ignored_prefixes)
+                    or ".." in path
                 ):
-                    candidate_files.append(path)
+                    excluded_files.append(path)
+                    continue
+                candidate_files.append(path)
 
             readme_files = [path for path in candidate_files if path.lower().endswith("readme.md")][:1]
             code_files = [path for path in candidate_files if not path.lower().endswith("readme.md")]
             selected_paths = (readme_files + code_files)[:MAX_FILES_PER_AUDIT]
+            truncated_files = candidate_files[MAX_FILES_PER_AUDIT:]
             if not selected_paths:
                 raise HTTPException(status_code=422, detail="No supported source files found in repository.")
 
             analyzed_files: list[str] = []
             snippets: list[str] = []
+            not_available: list[str] = []
             remaining = MAX_CONTEXT_CHARS
             for path in selected_paths:
                 if remaining <= 0:
+                    truncated_files.append(path)
                     break
                 raw_url = f"https://{RAW_HOST}/{full_name}/{quote(default_branch, safe='')}/{quote(path, safe='/')}"
                 file_resp = await client.get(raw_url)
                 if file_resp.status_code == 200:
                     text = file_resp.text[:min(MAX_FILE_CHARS, remaining)]
+                    if len(file_resp.text) > len(text):
+                        truncated_files.append(path)
                     analyzed_files.append(path)
                     snippets.append(f"--- FILE: {path} ---\n{text}")
                     remaining -= len(text)
+                else:
+                    not_available.append(path)
 
             if not snippets:
                 raise HTTPException(status_code=502, detail="Unable to download repository file contents.")
-            return full_name, analyzed_files, "\n\n".join(snippets)
+            return RepositoryEvidence(
+                repository=full_name,
+                files_analyzed=analyzed_files,
+                code_context="\n\n".join(snippets),
+                files_discovered=discovered_files,
+                files_excluded=excluded_files,
+                files_truncated=list(dict.fromkeys(truncated_files)),
+                files_not_available=not_available,
+            )
     except HTTPException:
         raise
     except (httpx.TimeoutException, httpx.RequestError):

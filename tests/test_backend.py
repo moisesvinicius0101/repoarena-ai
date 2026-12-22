@@ -14,6 +14,8 @@ import app.memory as memory
 import app.github_client as github_client
 from app.main import app
 from app.github_client import parse_github_url
+from app.github_client import RepositoryEvidence
+from app.prompts import ARCHITECT_SYSTEM_PROMPT
 from app.schemas import (
     ArchitectureReport,
     AuditRequest,
@@ -213,6 +215,35 @@ class SchemaTests(unittest.TestCase):
         report["project_maturity"] = "Senior"
         with self.assertRaises(ValidationError):
             RecruiterReport(**report)
+
+    def test_evidence_classification_is_validated(self):
+        report = json.loads(json.dumps(SECURITY_REPORT))
+        report["findings"][0]["evidence_classification"] = "documented"
+        SecurityReport(**report)
+        report["findings"][0]["evidence_classification"] = "invented"
+        with self.assertRaises(ValidationError):
+            SecurityReport(**report)
+
+
+class EvidenceCoverageTests(unittest.TestCase):
+    def test_partial_repository_coverage_is_explicit(self):
+        coverage = RepositoryEvidence(
+            repository="owner/repo",
+            files_analyzed=["README.md"],
+            code_context="README",
+            files_discovered=["README.md", "tests/test_app.py"],
+            files_excluded=["image.png"],
+            files_truncated=["large.py"],
+            files_not_available=["private.py"],
+        )
+        self.assertEqual(coverage.files_analyzed, ["README.md"])
+        self.assertIn("tests/test_app.py", coverage.files_discovered)
+
+    def test_architect_prompt_requires_cross_file_evidence_checks(self):
+        self.assertIn("threadpool-compatible", ARCHITECT_SYSTEM_PROMPT)
+        self.assertIn("rate-limit", ARCHITECT_SYSTEM_PROMPT)
+        self.assertIn("logging", ARCHITECT_SYSTEM_PROMPT)
+        self.assertIn("partial", ARCHITECT_SYSTEM_PROMPT.lower())
         report = json.loads(json.dumps(RECRUITER_REPORT))
         report["rubric"][0]["weight_percent"] = 26
         with self.assertRaises(ValidationError):
@@ -285,6 +316,27 @@ class AsyncAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(security, SecurityReport)
         self.assertIsInstance(architecture, ArchitectureReport)
         self.assertIsInstance(recruiter, RecruiterReport)
+
+    async def test_recruiter_score_is_calculated_by_backend(self):
+        proposed = json.loads(json.dumps(RECRUITER_REPORT))
+        proposed["portfolio_readiness_score"] = 99
+
+        async def fake_run(prompt, content, llm_client=None):
+            if "ethical red-team" in prompt.lower():
+                return SECURITY_REPORT
+            if "senior software architect" in prompt.lower():
+                return ARCHITECTURE_REPORT
+            return proposed
+
+        coverage = RepositoryEvidence(
+            repository="owner/repo",
+            files_analyzed=["README.md"],
+            code_context="README",
+            files_discovered=["README.md", "tests/test_app.py"],
+        )
+        with patch.object(agents, "_run_agent", side_effect=fake_run):
+            _, _, recruiter = await agents.run_multi_agent_audit("repository evidence", coverage=coverage)
+        self.assertEqual(recruiter.portfolio_readiness_score, 70)
 
 
 class MemoryTests(unittest.TestCase):
