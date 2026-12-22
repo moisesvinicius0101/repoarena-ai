@@ -250,37 +250,18 @@ class EvidenceCoverageTests(unittest.TestCase):
             RecruiterReport(**report)
 
 
-class FakeCompletions:
+class FakeClient:
     def __init__(self, content):
         self.content = content
 
-    def create(self, **kwargs):
-        message = type("Message", (), {"content": self.content})()
-        choice = type("Choice", (), {"message": message})()
-        return type("Completion", (), {"choices": [choice]})()
-
-
-class FakeChat:
-    def __init__(self, content):
-        self.completions = FakeCompletions(content)
-
-
-class FakeClient:
-    def __init__(self, content):
-        self.chat = FakeChat(content)
-
-
-class FailingCompletions:
-    def create(self, **kwargs):
-        raise RuntimeError("provider failure")
-
-
-class FailingChat:
-    completions = FailingCompletions()
+    def generate(self, system_prompt, user_prompt, max_output_tokens):
+        from app.llm_provider import ProviderResult
+        return ProviderResult(content=self.content)
 
 
 class FailingClient:
-    chat = FailingChat()
+    def generate(self, system_prompt, user_prompt, max_output_tokens):
+        raise RuntimeError("provider failure")
 
 
 class AgentTests(unittest.TestCase):
@@ -303,8 +284,42 @@ class AgentTests(unittest.TestCase):
 
 
 class AsyncAgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_shared_llm_semaphore_limits_concurrent_calls(self):
+        import threading
+        import time
+        from app.llm_provider import ProviderResult
+
+        active = 0
+        maximum = 0
+        lock = threading.Lock()
+
+        class ConcurrentProvider:
+            def generate(self, system_prompt, user_prompt, max_output_tokens):
+                nonlocal active, maximum
+                with lock:
+                    active += 1
+                    maximum = max(maximum, active)
+                time.sleep(0.05)
+                with lock:
+                    active -= 1
+                return ProviderResult(content="{}")
+
+        provider = ConcurrentProvider()
+        with patch.object(agents, "GROQ_API_KEY", "test-key"):
+            await asyncio.gather(
+                *(agents._run_agent("system", "user", provider, 100) for _ in range(5))
+            )
+        self.assertLessEqual(maximum, agents.LLM_MAX_CONCURRENT_REQUESTS)
+        self.assertGreater(maximum, 1)
+
+    async def test_context_over_limit_is_not_silently_truncated(self):
+        with patch.object(agents, "LLM_MAX_INPUT_TOKENS_ESTIMATE", 1):
+            with self.assertRaises(HTTPException) as ctx:
+                await agents.run_multi_agent_audit("repository evidence that exceeds limit")
+        self.assertEqual(ctx.exception.status_code, 413)
+
     async def test_complete_multi_agent_workflow(self):
-        async def fake_run(prompt, content, llm_client=None):
+        async def fake_run(prompt, content, llm_client=None, max_output_tokens=2500):
             if "ethical red-team" in prompt.lower():
                 return SECURITY_REPORT
             if "senior software architect" in prompt.lower():
@@ -321,7 +336,7 @@ class AsyncAgentTests(unittest.IsolatedAsyncioTestCase):
         proposed = json.loads(json.dumps(RECRUITER_REPORT))
         proposed["portfolio_readiness_score"] = 99
 
-        async def fake_run(prompt, content, llm_client=None):
+        async def fake_run(prompt, content, llm_client=None, max_output_tokens=2500):
             if "ethical red-team" in prompt.lower():
                 return SECURITY_REPORT
             if "senior software architect" in prompt.lower():
