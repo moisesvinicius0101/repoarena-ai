@@ -1,8 +1,12 @@
-
-
 .env
+.env.*
+!.env.example
 venv/
+.venv/
 __pycache__/
 *.pyc
 feedback_memory.json
+feedback_memory.db
+feedback_memory.db-shm
+feedback_memory.db-wal
 .DS_Store
