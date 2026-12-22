@@ -1,0 +1,8 @@
+
+
+.env
+venv/
+__pycache__/
+*.pyc
+feedback_memory.json
+.DS_Store
