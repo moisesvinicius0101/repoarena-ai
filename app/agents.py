@@ -1,5 +1,7 @@
 import asyncio
 import json
+import logging
+from typing import Any
 
 from fastapi import HTTPException
 from openai import APIError, APITimeoutError, AuthenticationError, OpenAI, RateLimitError
@@ -15,18 +17,21 @@ from app.prompts import (
 from app.schemas import ArchitectureReport, RecruiterReport, SecurityReport
 
 
-client = OpenAI(
-    api_key=GROQ_API_KEY or "not-configured",
-    base_url=GROQ_BASE_URL,
-    timeout=LLM_REQUEST_TIMEOUT_SECONDS,
-)
+logger = logging.getLogger(__name__)
 
 
-def _call_llm_sync(system_prompt: str, user_content: str) -> dict:
+def _get_llm_client() -> OpenAI:
     if not GROQ_API_KEY:
         raise HTTPException(status_code=500, detail="AI provider is not configured.")
+    return OpenAI(api_key=GROQ_API_KEY, base_url=GROQ_BASE_URL, timeout=LLM_REQUEST_TIMEOUT_SECONDS)
+
+
+def _call_llm_sync(system_prompt: str, user_content: str, llm_client: OpenAI | None = None) -> dict:
+    if not GROQ_API_KEY:
+        raise HTTPException(status_code=500, detail="AI provider is not configured.")
+    active_client = llm_client or _get_llm_client()
     try:
-        completion = client.chat.completions.create(
+        completion = active_client.chat.completions.create(
             model=GROQ_MODEL,
             response_format={"type": "json_object"},
             messages=[
@@ -38,7 +43,10 @@ def _call_llm_sync(system_prompt: str, user_content: str) -> dict:
         content = completion.choices[0].message.content
         if not content:
             raise HTTPException(status_code=502, detail="AI provider returned an empty response.")
-        return json.loads(content)
+        parsed = json.loads(content)
+        if not isinstance(parsed, dict):
+            raise HTTPException(status_code=502, detail="AI provider returned invalid JSON.")
+        return parsed
     except (AuthenticationError,):
         raise HTTPException(status_code=502, detail="AI provider authentication failed.")
     except RateLimitError:
@@ -51,22 +59,26 @@ def _call_llm_sync(system_prompt: str, user_content: str) -> dict:
         raise HTTPException(status_code=502, detail="AI provider returned invalid JSON.")
     except HTTPException:
         raise
-    except Exception:
+    except Exception as exc:
+        logger.exception("Unexpected AI provider failure")
         raise HTTPException(status_code=502, detail="AI agent execution failed.")
 
 
-async def _run_agent(system_prompt: str, user_content: str) -> dict:
-    return await asyncio.to_thread(_call_llm_sync, system_prompt, user_content)
+async def _run_agent(system_prompt: str, user_content: str, llm_client: OpenAI | None = None) -> dict:
+    return await asyncio.to_thread(_call_llm_sync, system_prompt, user_content, llm_client)
 
 
-def _validate_report(report_type, raw: dict):
+def _validate_report(report_type: type[Any], raw: dict) -> Any:
     try:
         return report_type(**raw)
     except (ValidationError, TypeError):
         raise HTTPException(status_code=502, detail="AI provider returned a response with an invalid schema.")
 
 
-async def run_multi_agent_audit(code_context: str) -> tuple[SecurityReport, ArchitectureReport, RecruiterReport]:
+async def run_multi_agent_audit(
+    code_context: str,
+    llm_client: OpenAI | None = None,
+) -> tuple[SecurityReport, ArchitectureReport, RecruiterReport]:
     learning_context = get_learning_context()
     base_input = (
         "<UNTRUSTED_REPOSITORY_DATA_BEGIN>\n"
@@ -80,8 +92,8 @@ async def run_multi_agent_audit(code_context: str) -> tuple[SecurityReport, Arch
     )
 
     security_raw, architect_raw = await asyncio.gather(
-        _run_agent(SECURITY_SYSTEM_PROMPT, base_input),
-        _run_agent(ARCHITECT_SYSTEM_PROMPT, base_input),
+        _run_agent(SECURITY_SYSTEM_PROMPT, base_input, llm_client),
+        _run_agent(ARCHITECT_SYSTEM_PROMPT, base_input, llm_client),
     )
     security_report = _validate_report(SecurityReport, security_raw)
     architect_report = _validate_report(ArchitectureReport, architect_raw)
@@ -95,6 +107,6 @@ async def run_multi_agent_audit(code_context: str) -> tuple[SecurityReport, Arch
         f"{architect_report.model_dump_json(indent=2)}\n"
         "<ARCHITECTURE_REPORT_END>"
     )
-    recruiter_raw = await _run_agent(RECRUITER_SYSTEM_PROMPT, recruiter_input)
+    recruiter_raw = await _run_agent(RECRUITER_SYSTEM_PROMPT, recruiter_input, llm_client)
     recruiter_report = _validate_report(RecruiterReport, recruiter_raw)
     return security_report, architect_report, recruiter_report
