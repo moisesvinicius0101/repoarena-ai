@@ -11,6 +11,11 @@ load_dotenv(PROJECT_ROOT / ".env")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1").strip()
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+fallback_models_value = os.getenv(
+    "GROQ_FALLBACK_MODELS",
+    "llama-3.3-70b-versatile,llama-3.1-8b-instant",
+)
+GROQ_FALLBACK_MODELS = [m.strip() for m in fallback_models_value.split(",") if m.strip()]
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
 
 # Absolute paths keep storage and configuration stable under different launch directories.

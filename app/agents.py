@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from app.config import (
     GROQ_API_KEY,
     GROQ_BASE_URL,
+    GROQ_FALLBACK_MODELS,
     GROQ_MODEL,
     LLM_REQUEST_TIMEOUT_SECONDS,
     LLM_MAX_RETRIES,
@@ -22,6 +23,7 @@ from app.config import (
     LLM_ARCHITECT_MAX_OUTPUT_TOKENS,
     LLM_RECRUITER_MAX_OUTPUT_TOKENS,
 )
+
 from app.evidence import verify_findings
 from app.llm_provider import GroqProvider, LLMProvider, ProviderError
 from app.memory import get_learning_context
@@ -40,6 +42,10 @@ _shared_provider: GroqProvider | None = None
 _shared_provider_config: tuple[str, str, str] | None = None
 
 
+_shared_provider: GroqProvider | None = None
+_shared_provider_config: tuple[str, str, str, tuple[str, ...]] | None = None
+
+
 def estimate_tokens(text: str) -> int:
     # No tokenizer for the configured model is pinned in this project.
     # This is a rough character-based budget approximation, not a model-exact
@@ -49,7 +55,7 @@ def estimate_tokens(text: str) -> int:
 
 def _get_provider() -> GroqProvider:
     global _shared_provider, _shared_provider_config
-    config = (GROQ_API_KEY, GROQ_BASE_URL, GROQ_MODEL)
+    config = (GROQ_API_KEY, GROQ_BASE_URL, GROQ_MODEL, tuple(GROQ_FALLBACK_MODELS))
     if _shared_provider is not None and _shared_provider_config == config:
         return _shared_provider
     _shared_provider = GroqProvider(
@@ -62,6 +68,7 @@ def _get_provider() -> GroqProvider:
         retry_max_seconds=LLM_RETRY_MAX_SECONDS,
         min_interval_seconds=LLM_MIN_INTERVAL_SECONDS,
         circuit_cooldown_seconds=LLM_CIRCUIT_COOLDOWN_SECONDS,
+        fallback_models=GROQ_FALLBACK_MODELS,
     )
     _shared_provider_config = config
     return _shared_provider
