@@ -176,6 +176,10 @@ class GroqProvider:
                     if status_code is None:
                         response = getattr(error, "response", None)
                         status_code = getattr(response, "status_code", None)
+                    if status_code == 413:
+                        self._open_circuit(model)
+                        last_rate_error = ProviderError("AI provider token limit reached.", 429)
+                        break
                     if status_code == 408 or (isinstance(status_code, int) and status_code >= 500):
                         last_error = error
                         if attempt + 1 >= self._max_retries:

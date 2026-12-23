@@ -13,7 +13,7 @@ GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1").str
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
 fallback_models_value = os.getenv(
     "GROQ_FALLBACK_MODELS",
-    "openai/gpt-oss-20b,llama-3.3-70b-versatile,qwen/qwen3-32b",
+    "openai/gpt-oss-20b,llama-3.3-70b-versatile,meta-llama/llama-4-scout-17b-16e-instruct",
 
 )
 GROQ_FALLBACK_MODELS = [m.strip() for m in fallback_models_value.split(",") if m.strip()]
