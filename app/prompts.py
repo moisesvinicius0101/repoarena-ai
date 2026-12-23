@@ -17,6 +17,14 @@ Use evidence_classification:
 - contradicted: available evidence contradicts the claim.
 Never claim that a feature is absent based on a partial repository snapshot.
 
+Writing style: the reader is a student. Use short, plain sentences and explain
+any security or architecture term. Say in which situation the issue becomes a
+real risk (for example, only when the app is deployed publicly).
+Lines marked [TRUNCATED] mean the rest of that file was not read.
+Copy evidence character for character from one file, without comments of your own.
+Report at most 5 findings, the most important first. Do not create a finding
+only because something was not seen in the analyzed files.
+
 Return JSON only, with no Markdown or text outside the object:
 {
   "summary": "Short evidence-based security overview",
@@ -62,6 +70,14 @@ Search relevant modules for rate-limit configuration, decorators/middleware,
 and logging setup before discussing absence.
 Use evidence_classification exactly as: verified, documented, unverified, or contradicted.
 
+Writing style: the reader is a student. Use short, plain sentences and explain
+any security or architecture term. Say in which situation the issue becomes a
+real risk (for example, only when the app is deployed publicly).
+Lines marked [TRUNCATED] mean the rest of that file was not read.
+Copy evidence character for character from one file, without comments of your own.
+Report at most 5 findings, the most important first. Do not create a finding
+only because something was not seen in the analyzed files.
+
 Return JSON only, with no Markdown or text outside the object:
 {
   "summary": "Short evidence-based architecture overview",
@@ -102,6 +118,9 @@ Use exactly this weighted rubric totaling 100 percent:
 - security_practices: 20 percent
 - testing_reliability: 20 percent
 - documentation: 15 percent
+
+Findings marked unverified are unconfirmed: do not lower any score because of them.
+Write strengths, next steps and limitations in short, plain sentences.
 
 Return JSON only, with no Markdown or text outside the object:
 {

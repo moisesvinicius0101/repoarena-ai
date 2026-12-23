@@ -30,6 +30,7 @@ class RepositoryEvidence:
     files_truncated: list[str] = field(default_factory=list)
     files_not_available: list[str] = field(default_factory=list)
     files_not_analyzed: list[str] = field(default_factory=list)
+    file_contents: dict[str, str] = field(default_factory=dict)
 
 
 MANIFESTS = ("package.json", "requirements.txt", "pyproject.toml")
@@ -196,6 +197,7 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
 
             analyzed_files: list[str] = []
             snippets: list[str] = []
+            contents: dict[str, str] = {}
             not_available: list[str] = []
             remaining = MAX_CONTEXT_CHARS
             for path in selected_paths:
@@ -209,6 +211,7 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
                         truncated_files.append(path)
                         text = text[:text.rfind("\n") + 1] or text
                     analyzed_files.append(path)
+                    contents[path] = text
                     marker = "\n[TRUNCATED: the rest of this file was not analyzed]" if path in truncated_files else ""
                     snippets.append(f"--- FILE: {path} ---\n{text}{marker}")
                     remaining -= len(text)
@@ -220,6 +223,7 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
             return RepositoryEvidence(
                 repository=full_name,
                 files_analyzed=analyzed_files,
+                file_contents=contents,
                 code_context="\n\n".join(snippets),
                 files_discovered=discovered_files,
                 files_excluded=excluded_files,
