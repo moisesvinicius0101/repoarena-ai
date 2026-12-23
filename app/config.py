@@ -13,7 +13,8 @@ GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1").str
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
 fallback_models_value = os.getenv(
     "GROQ_FALLBACK_MODELS",
-    "llama-3.3-70b-versatile,llama-3.1-8b-instant",
+    "openai/gpt-oss-20b,llama-3.3-70b-versatile,qwen/qwen3-32b",
+
 )
 GROQ_FALLBACK_MODELS = [m.strip() for m in fallback_models_value.split(",") if m.strip()]
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
