@@ -1,4 +1,7 @@
+import type { User } from 'firebase/auth'
 import { z } from 'zod'
+
+type Identity = Pick<User, 'getIdToken'>
 
 const text = z.string().trim().min(1)
 const classification = z.enum(['verified', 'documented', 'unverified', 'contradicted'])
@@ -246,18 +249,28 @@ const feedbackErrors: Record<string, string> = {
   'Feedback request limit reached.':
     'Hourly feedback limit reached. Your vote was not saved. Try again later.',
 }
-async function post(path: '/audit' | '/feedback', payload: object, signal: AbortSignal) {
+async function post(path: '/audit' | '/feedback', payload: object, signal: AbortSignal, user?: Identity) {
   if (location.protocol === 'file:' && !base) {
     throw new Error(
       'This is the offline preview. Open the local app with the backend running to audit a repository.',
     )
+  }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (user || import.meta.env.VITE_AUTH_ENABLED === 'true') {
+    try {
+      const token = await user?.getIdToken()
+      if (!token) throw new Error()
+      headers.Authorization = 'Bearer ' + token
+    } catch {
+      throw new Error('Could not verify your session. Sign in again to continue.')
+    }
   }
   let response: Response
   let body: unknown
   try {
     response = await fetch(base + path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(payload),
       signal,
     })
@@ -307,17 +320,24 @@ async function post(path: '/audit' | '/feedback', payload: object, signal: Abort
   return body
 }
 
-export async function runAudit(url: string, signal: AbortSignal): Promise<Entry> {
+export async function runAudit(url: string, signal: AbortSignal, user?: Identity): Promise<Entry> {
   const normalized = githubUrl(url)
   const response = await post(
     '/audit',
     { repo_url: normalized },
     AbortSignal.any([signal, AbortSignal.timeout(auditTimeoutMs())]),
+    user,
   )
   return { data: parseAudit(response, normalized), time: Date.now(), saved: false, votes: {} }
 }
 
-export async function sendVote(audit: Audit, f: FeedbackTarget, vote: Vote, comment?: string) {
+export async function sendVote(
+  audit: Audit,
+  f: FeedbackTarget,
+  vote: Vote,
+  comment?: string,
+  user?: Identity,
+) {
   if (audit.repo_url) {
     const result = await post(
       '/feedback',
@@ -328,6 +348,7 @@ export async function sendVote(audit: Audit, f: FeedbackTarget, vote: Vote, comm
         reward: vote,
       },
       AbortSignal.timeout(20000),
+      user,
     )
     const expected = z.object({ message: text, total_signals: z.number().int().nonnegative() })
     if (!expected.safeParse(result).success)
@@ -344,6 +365,7 @@ export async function sendVote(audit: Audit, f: FeedbackTarget, vote: Vote, comm
       ...(comment?.trim() ? { comment: comment.trim() } : {}),
     },
     AbortSignal.timeout(20000),
+    user,
   )
   const expected = z.object({
     status: z.literal('recorded'),

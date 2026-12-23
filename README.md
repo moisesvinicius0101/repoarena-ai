@@ -82,6 +82,18 @@ uvicorn app.main:app --reload
 - Health: `http://127.0.0.1:8000/`
 - OpenAPI: `http://127.0.0.1:8000/openapi.json`
 
+## Optional Google sign-in
+
+Both `AUTH_ENABLED=false` on the server and `VITE_AUTH_ENABLED=false` in the frontend are the defaults. The demo uses the original IP limits and needs no Firebase credentials.
+
+1. Register a Firebase web app and enable Google under Authentication. Follow the [frontend setup](frontend/README.md#google-sign-in) for authorized domains and public web configuration.
+2. Install the dependencies in `requirements.txt`. Set `AUTH_ENABLED=true` and `FIREBASE_PROJECT_ID` to the matching project ID in the API environment. Use [Application Default Credentials](https://firebase.google.com/docs/admin/setup) on the server. If credentials are supplied via `GOOGLE_APPLICATION_CREDENTIALS`, point it at a file outside the repository. Never commit credentials, service-account JSON or environment files. Leave `FIREBASE_AUTH_EMULATOR_HOST` unset outside isolated tests.
+3. Restart the API and rebuild the frontend with authentication enabled. Only the API flag enforces access. Check that a POST to either endpoint without a token returns 401. The health check, API docs and CORS preflights stay public.
+
+The client sends a Firebase ID token as `Authorization: Bearer <token>` on `/audit` and `/feedback`. FastAPI [verifies it with the Admin SDK](https://firebase.google.com/docs/auth/admin/verify-id-tokens) and uses the verified UID for limits. Missing or invalid tokens return 401. A missing project configuration or unavailable verifier returns 503. The API keeps the existing request and response schemas, including the existing feedback store. Sign-in does not add audit ownership checks.
+
+Each accepted request consumes both a user and an IP allowance while authentication is enabled. By default, users have the same hourly audit limit as IPs (10) and 30 feedback requests per hour. Set `MAX_AUDITS_PER_USER_PER_HOUR` or `MAX_FEEDBACK_PER_USER_PER_HOUR` to customize those user limits. The per-IP feedback cap remains 30. Both windows are process-local and reset on restart. Multiple workers have independent counters.
+
 ## Environment variables
 
 - `GROQ_API_KEY`: LLM provider key.

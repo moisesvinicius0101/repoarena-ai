@@ -1,6 +1,11 @@
 .env
 .env.*
-!.env.example
+# The tracked root example is documentation. Never add local credentials.
+*firebase-adminsdk*.json
+*service*account*.json
+*service*Account*.json
+application_default_credentials.json
+*.pem
 venv/
 .venv/
 __pycache__/
