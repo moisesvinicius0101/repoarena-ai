@@ -85,6 +85,7 @@ async def audit_repository(payload: AuditRequest, request: Request):
         files_excluded=evidence.files_excluded,
         files_truncated=evidence.files_truncated,
         files_not_available=evidence.files_not_available,
+        files_not_analyzed=evidence.files_not_analyzed,
     )
     register_audit(audit_id, evidence.repository, security, architecture, recruiter)
     return AuditResponse(

@@ -30,6 +30,7 @@ class RepositoryCoverage(BaseModel):
     files_excluded: List[str] = Field(default_factory=list)
     files_truncated: List[str] = Field(default_factory=list)
     files_not_available: List[str] = Field(default_factory=list)
+    files_not_analyzed: List[str] = Field(default_factory=list)
 
 
 class SecurityFinding(BaseModel):

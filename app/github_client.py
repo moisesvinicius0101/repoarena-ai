@@ -1,3 +1,4 @@
+import posixpath
 import re
 from dataclasses import dataclass, field
 from urllib.parse import quote, urlsplit
@@ -28,6 +29,51 @@ class RepositoryEvidence:
     files_excluded: list[str] = field(default_factory=list)
     files_truncated: list[str] = field(default_factory=list)
     files_not_available: list[str] = field(default_factory=list)
+    files_not_analyzed: list[str] = field(default_factory=list)
+
+
+MANIFESTS = ("package.json", "requirements.txt", "pyproject.toml")
+IGNORED_DIRS = {"node_modules", ".git", "venv", ".venv", "__pycache__", "dist", "build"}
+ENTRY_POINTS = {"main", "app", "server", "index"}
+SECURITY_WORDS = ("auth", "security", "permission", "token", "limit")
+ROUTE_WORDS = ("route", "router", "controller", "api", "middleware", "layout")
+
+
+def _priority(path: str) -> tuple[int, int, str]:
+    """Lower values are read first."""
+    lowered = path.lower()
+    name = posixpath.basename(lowered)
+    stem = name.split(".")[0]
+    parts = lowered.split("/")[:-1]
+    if lowered == "readme.md":
+        rank = 0
+    elif {"test", "tests", "__tests__"} & set(parts) or stem.startswith("test_") or ".test." in name:
+        rank = 7
+    elif {"alembic", "migrations", "docs"} & set(parts) or name.endswith(".md"):
+        rank = 8
+    elif any(word in stem for word in SECURITY_WORDS):
+        rank = 1
+    elif stem in ENTRY_POINTS:
+        rank = 2
+    elif any(word in lowered for word in ROUTE_WORDS):
+        rank = 3
+    elif name in MANIFESTS:
+        rank = 4
+    elif stem in ("config", "settings", "database", "db"):
+        rank = 5
+    else:
+        rank = 6
+    return rank, len(parts), path
+
+
+def _select(candidates: list[str]) -> list[str]:
+    ordered = sorted(candidates, key=_priority)
+    selected = ordered[:MAX_FILES_PER_AUDIT]
+    # Keep one test in the sample so testing is not judged without seeing any.
+    tests = [path for path in ordered if _priority(path)[0] == 7]
+    if tests and selected and not set(tests) & set(selected):
+        selected[-1] = tests[0]
+    return selected
 
 
 def parse_github_url(repo_url: str) -> tuple[str, str]:
@@ -96,6 +142,9 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
             except ValueError as exc:
                 raise HTTPException(status_code=502, detail="GitHub returned an invalid response.") from exc
 
+            if repo_data.get("private"):
+                raise HTTPException(status_code=404, detail="Repository not found or not public.")
+
             default_branch = repo_data.get("default_branch")
             if not isinstance(default_branch, str) or not default_branch:
                 raise HTTPException(status_code=502, detail="GitHub returned an invalid repository response.")
@@ -118,15 +167,6 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
                 raise HTTPException(status_code=502, detail="GitHub returned an invalid file tree.")
 
             allowed_ext = (".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".java", ".md")
-            ignored_prefixes = (
-                "node_modules/",
-                ".git/",
-                "venv/",
-                ".venv/",
-                "__pycache__/",
-                "dist/",
-                "build/",
-            )
             discovered_files: list[str] = []
             candidate_files = []
             excluded_files: list[str] = []
@@ -141,18 +181,16 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
                     continue
                 discovered_files.append(path)
                 if (
-                    not lowered.endswith(allowed_ext)
-                    or any(path.startswith(prefix) for prefix in ignored_prefixes)
+                    not (lowered.endswith(allowed_ext) or posixpath.basename(lowered) in MANIFESTS)
+                    or IGNORED_DIRS & set(lowered.split("/")[:-1])
                     or ".." in path
                 ):
                     excluded_files.append(path)
                     continue
                 candidate_files.append(path)
 
-            readme_files = [path for path in candidate_files if path.lower().endswith("readme.md")][:1]
-            code_files = [path for path in candidate_files if not path.lower().endswith("readme.md")]
-            selected_paths = (readme_files + code_files)[:MAX_FILES_PER_AUDIT]
-            truncated_files = candidate_files[MAX_FILES_PER_AUDIT:]
+            selected_paths = _select(candidate_files)
+            truncated_files: list[str] = []
             if not selected_paths:
                 raise HTTPException(status_code=422, detail="No supported source files found in repository.")
 
@@ -162,7 +200,6 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
             remaining = MAX_CONTEXT_CHARS
             for path in selected_paths:
                 if remaining <= 0:
-                    truncated_files.append(path)
                     break
                 raw_url = f"https://{RAW_HOST}/{full_name}/{quote(default_branch, safe='')}/{quote(path, safe='/')}"
                 file_resp = await client.get(raw_url)
@@ -171,7 +208,8 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
                     if len(file_resp.text) > len(text):
                         truncated_files.append(path)
                     analyzed_files.append(path)
-                    snippets.append(f"--- FILE: {path} ---\n{text}")
+                    marker = "\n[TRUNCATED: the rest of this file was not analyzed]" if path in truncated_files else ""
+                    snippets.append(f"--- FILE: {path} ---\n{text}{marker}")
                     remaining -= len(text)
                 else:
                     not_available.append(path)
@@ -184,8 +222,9 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
                 code_context="\n\n".join(snippets),
                 files_discovered=discovered_files,
                 files_excluded=excluded_files,
-                files_truncated=list(dict.fromkeys(truncated_files)),
+                files_truncated=truncated_files,
                 files_not_available=not_available,
+                files_not_analyzed=[p for p in candidate_files if p not in analyzed_files and p not in not_available],
             )
     except HTTPException:
         raise
