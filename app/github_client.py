@@ -207,6 +207,7 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
                     text = file_resp.text[:min(MAX_FILE_CHARS, remaining)]
                     if len(file_resp.text) > len(text):
                         truncated_files.append(path)
+                        text = text[:text.rfind("\n") + 1] or text
                     analyzed_files.append(path)
                     marker = "\n[TRUNCATED: the rest of this file was not analyzed]" if path in truncated_files else ""
                     snippets.append(f"--- FILE: {path} ---\n{text}{marker}")
