@@ -26,8 +26,7 @@ export function writeHistory(items: Entry[]) {
 
 export function addReport(entries: Entry[], entry: Entry) {
   const other = entries.filter((e) => e.data.audit_id !== entry.data.audit_id)
-  let count = 0
-  return [entry, ...other].filter((e) => e.saved || ++count <= 40)
+  return [entry, ...other]
 }
 
 export function ago(time: number) {

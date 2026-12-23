@@ -540,9 +540,9 @@ export function App() {
                     <>
                       <h3>Local workspace</h3>
                       <p>
-                        This browser keeps the latest 40 reports and any bookmarked reports. Clearing local
-                        history also removes saved audits and local vote records. It does not remove feedback
-                        on the server.
+                        This browser keeps your audit reports until you clear them or run out of storage.
+                        Clearing local history also removes bookmarks and local votes. Feedback on the server
+                        stays in place.
                       </p>
                       {demo && (
                         <p className="note">

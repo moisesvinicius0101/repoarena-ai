@@ -42,7 +42,7 @@ The line chart draws on entry and the score counts up. The light beneath the lin
 - Findings show confidence, repository evidence, evidence classification and CWE when available. The architect separates design issues from improvement opportunities. The file count opens a searchable view of analyzed, discovered, excluded, truncated and unavailable files when the API supplies coverage.
 - Older saved reports and the initial agent-list response format remain readable with their original feedback fields. Legacy candidate levels do not imply project maturity.
 - The chart counts security and architecture findings from the last audit per period for the current repository. Weeks begin on Monday. Missing periods are left empty.
-- The browser retains 40 recent reports plus bookmarked reports. They can include source excerpts. Workspace settings allow local clearing and downloading the current report. Clearing local data does not remove backend votes. Demo bookmarks and votes stay in memory and never reach the server.
+- The history table lists every local audit. Reports can include source excerpts. When browser storage is full, a warning explains that new changes may be lost on refresh. Workspace settings allow local clearing and downloading the current report. Clearing local data does not remove backend votes. Demo bookmarks and votes stay in memory and never reach the server.
 - The app renders report text and suggested code as plain text. It does not apply patches, execute repository code or run simulations itself.
 
 ## Integration checks

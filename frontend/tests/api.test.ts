@@ -143,12 +143,14 @@ it('keeps all demo scores consistent with their displayed weights', () => {
     )
   }
 })
-it('retains bookmarks, ignores corrupted cache entries and limits recent reports', () => {
+it('keeps all reports and bookmarks, deduplicates IDs and ignores invalid entries', () => {
   const first = { ...makeSamples()[0], saved: true }
   let reports = [first]
   for (let i = 0; i < 50; i++)
     reports = addReport(reports, { ...first, saved: false, data: { ...first.data, audit_id: 'a' + i } })
-  expect(reports.length).toBe(41)
+  expect(reports).toHaveLength(51)
+  reports = addReport(reports, reports[0])
+  expect(reports).toHaveLength(51)
   expect(writeHistory(reports)).toBe(true)
   expect(loadHistory().at(-1)).toEqual(first)
   localStorage.setItem('repoarena.history.v1', '[null,{}]')
