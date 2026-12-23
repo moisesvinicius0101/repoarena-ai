@@ -1,0 +1,91 @@
+.signin {
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  padding: 20px;
+  background: radial-gradient(ellipse at 50% 110%, #4e3159, transparent 62%), #0e0e10;
+}
+.signin section {
+  text-align: center;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(24px, 6vw, 48px);
+  width: min(100%, 420px);
+  border-radius: 26px;
+  border: 1px solid #ffffff1a;
+  background: var(--panel);
+  box-shadow: 0 16px 70px #0005;
+}
+.signin section::before {
+  content: '';
+  z-index: -1;
+  position: absolute;
+  inset: -65% -45% 46%;
+  background:
+    radial-gradient(ellipse at 35% 50%, #b686fc85, transparent 55%),
+    radial-gradient(ellipse at 67% 45%, #ff92cc99, transparent 50%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .signin section::before {
+    animation: login-light 6s ease-in-out infinite alternate;
+  }
+}
+@keyframes login-light {
+  from {
+    transform: translateX(-12%) rotate(-9deg);
+  }
+  to {
+    transform: translateX(12%) rotate(9deg);
+  }
+}
+.signin h1 {
+  font:
+    800 32px Manrope,
+    sans-serif;
+  letter-spacing: -0.04em;
+  margin: 16px 0 10px;
+}
+.signin h1 span {
+  color: var(--pink);
+}
+.signin p {
+  color: #c3bfcc;
+  line-height: 1.6;
+  text-wrap: balance;
+}
+.signin button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 26px;
+  background: white;
+  color: #18181a;
+  border-radius: 24px;
+  padding: 14px;
+  font-weight: 600;
+}
+.signin button:hover {
+  background: #efeef4;
+}
+.signin p[role] {
+  margin-top: 18px;
+}
+.signin p[role='alert'] {
+  color: var(--pink);
+}
+.account-initial {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--purple);
+  font-weight: 700;
+  color: var(--deep);
+}
+.identity {
+  overflow-wrap: anywhere;
+}

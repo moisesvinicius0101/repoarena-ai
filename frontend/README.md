@@ -25,6 +25,14 @@ Serve the generated dist directory at the site root. Route /audit and /feedback 
 
 For local development, leave `VITE_API_URL` empty to use the Vite proxy to `http://127.0.0.1:8000`. The backend exposes interactive API documentation at `/docs`. For a separate API origin, set `VITE_API_URL` to the origin before starting Vite or building. Configure CORS for the actual frontend origin.
 
+## Google sign-in
+
+The demo defaults to `VITE_AUTH_ENABLED=false`. To enable [Google sign-in](https://firebase.google.com/docs/auth/web/google-signin), enable Google in Firebase Authentication and authorize the hostname you will open, including `localhost` or `127.0.0.1` for local testing. Use HTTPS in production.
+
+Set `VITE_AUTH_ENABLED=true` and copy the public web app settings from Firebase project settings into the build environment. Map `apiKey`, `authDomain`, `projectId` and `appId` to `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID` and `VITE_FIREBASE_APP_ID` respectively. Keep all server credentials out of Vite. Restart Vite or rebuild, and [enable the matching project on the API](../README.md#optional-google-sign-in).
+
+The app uses Google’s sign-in popup. Open **My workspace** to sign out. The Firebase SDK manages the session. Each request asks it for a current ID token. The dashboard keeps local reports separate by UID in this browser. Signing out leaves those reports on the device. Clear local history before signing out on a shared computer.
+
 ## Pages and navigation
 
 Audit history and saved audits show a sortable table with one row per audit. Select any row to view its findings, agent reviews, file coverage and feedback. The agent cards take you straight to each review. Open a finding for the evidence, recommendation and suggested patch when available. The browser Back button restores table filters and sorting. Local report links only work in browsers with the corresponding saved data.

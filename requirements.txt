@@ -4,3 +4,4 @@ httpx==0.29.0
 openai==3.74.1
 pydantic==2.14.4
 python-dotenv==1.2.4
+firebase-admin==6.8.0

@@ -35,3 +35,11 @@ MAX_FILES_PER_AUDIT = int(os.getenv("MAX_FILES_PER_AUDIT", "6"))
 MAX_FILE_CHARS = int(os.getenv("MAX_FILE_CHARS", "3500"))
 MAX_CONTEXT_CHARS = int(os.getenv("MAX_CONTEXT_CHARS", "30000"))
 MAX_AUDITS_PER_IP_PER_HOUR = int(os.getenv("MAX_AUDITS_PER_IP_PER_HOUR", "10"))
+
+_auth_flag = os.getenv("AUTH_ENABLED", "false").strip().lower()
+if _auth_flag not in {"true", "false"}:
+    raise ValueError("AUTH_ENABLED must be true or false")
+AUTH_ENABLED = _auth_flag == "true"
+FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "").strip()
+MAX_AUDITS_PER_USER_PER_HOUR = int(os.getenv("MAX_AUDITS_PER_USER_PER_HOUR", str(MAX_AUDITS_PER_IP_PER_HOUR)))
+MAX_FEEDBACK_PER_USER_PER_HOUR = int(os.getenv("MAX_FEEDBACK_PER_USER_PER_HOUR", "30"))

@@ -1,3 +1,4 @@
+import type { User } from 'firebase/auth'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
@@ -67,8 +68,8 @@ function download(entry: Entry) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 
-export function App() {
-  const [history, setHistory] = useState(loadHistory)
+export function App({ user, logout }: { user?: User; logout?: () => Promise<void> }) {
+  const [history, setHistory] = useState(() => loadHistory(user?.uid))
   const [samples, setSamples] = useState(makeSamples)
   const { route, navigate, back } = useNavigation()
   const demo = route.demo || !history.length
@@ -121,8 +122,9 @@ export function App() {
   useEffect(() => {
     if (previous.current === history) return
     previous.current = history
-    setStorageWarning(!writeHistory(history))
-  }, [history])
+    setStorageWarning(!writeHistory(history, user?.uid))
+  }, [history, user?.uid])
+  useEffect(() => () => request?.abort(), [request])
   useEffect(() => {
     if (!notice) return
     const timer = window.setTimeout(() => setNotice(''), 2800)
@@ -136,7 +138,7 @@ export function App() {
     const controller = new AbortController()
     try {
       setRequest(controller)
-      const item = await runAudit(url, controller.signal)
+      const item = await runAudit(url, controller.signal, user)
       if (controller.signal.aborted) return
       setHistory((old) => addReport(old, item))
       setUrl('')
@@ -167,7 +169,7 @@ export function App() {
     setPending((old) => [...old, token])
     setErrors((old) => ({ ...old, [token]: '' }))
     try {
-      if (!demo) await sendVote(entry.data, f, value, comment)
+      if (!demo) await sendVote(entry.data, f, value, comment, user)
       editEntry(entry, (e) => ({ ...e, votes: { ...e.votes, [key]: value } }))
       setNotice(demo ? 'Demo vote recorded locally' : 'Feedback recorded')
     } catch (err) {
@@ -256,7 +258,13 @@ export function App() {
             <Bell size={21} />
           </button>
           <button className="account" aria-label="My workspace" onClick={() => openFromHeader('settings')}>
-            <img src="/avatar.svg" alt="" />
+            {user ? (
+              <span className="account-initial">
+                {user.displayName?.trim().charAt(0).toUpperCase() || 'G'}
+              </span>
+            ) : (
+              <img src="/avatar.svg" alt="" />
+            )}
             <ChevronDown size={16} />
           </button>
         </div>
@@ -538,6 +546,20 @@ export function App() {
                   )}
                   {page === 'settings' && (
                     <>
+                      {user && logout && (
+                        <>
+                          <h3>Google account</h3>
+                          <p className="identity">{user.displayName || 'Signed in with Google'}</p>
+                          <button
+                            className="action"
+                            onClick={() =>
+                              logout().catch(() => setFailure('Could not sign out. Please try again.'))
+                            }
+                          >
+                            Sign out
+                          </button>
+                        </>
+                      )}
                       <h3>Local workspace</h3>
                       <p>
                         This browser keeps your audit reports until you clear them or run out of storage.

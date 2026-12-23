@@ -1,15 +1,19 @@
 
 import uuid
 import asyncio
-import time
-from collections import defaultdict
-from threading import Lock
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agents import run_multi_agent_audit
-from app.config import CORS_ALLOWED_ORIGINS, MAX_AUDITS_PER_IP_PER_HOUR
+from app.auth import current_uid
+from app.config import (
+    CORS_ALLOWED_ORIGINS,
+    MAX_AUDITS_PER_IP_PER_HOUR,
+    MAX_AUDITS_PER_USER_PER_HOUR,
+    MAX_FEEDBACK_PER_USER_PER_HOUR,
+)
+from app.rate_limit import HourlyLimit
 from app.github_client import fetch_repository_files
 from app.memory import record_feedback, register_audit
 from app.schemas import (
@@ -35,33 +39,8 @@ app.add_middleware(
 
 
 _audit_semaphore = asyncio.Semaphore(3)
-_rate_lock = Lock()
-_audit_requests: dict[str, list[float]] = defaultdict(list)
-_feedback_requests: dict[str, list[float]] = defaultdict(list)
-
-
-def _check_audit_rate_limit(request: Request) -> None:
-    client_ip = request.client.host if request.client else "unknown"
-    now = time.monotonic()
-    cutoff = now - 3600
-    with _rate_lock:
-        recent = [timestamp for timestamp in _audit_requests[client_ip] if timestamp > cutoff]
-        if len(recent) >= MAX_AUDITS_PER_IP_PER_HOUR:
-            raise HTTPException(status_code=429, detail="Audit request limit reached.")
-        recent.append(now)
-        _audit_requests[client_ip] = recent
-
-
-def _check_feedback_rate_limit(request: Request) -> None:
-    client_ip = request.client.host if request.client else "unknown"
-    now = time.monotonic()
-    cutoff = now - 3600
-    with _rate_lock:
-        recent = [timestamp for timestamp in _feedback_requests[client_ip] if timestamp > cutoff]
-        if len(recent) >= 30:
-            raise HTTPException(status_code=429, detail="Feedback request limit reached.")
-        recent.append(now)
-        _feedback_requests[client_ip] = recent
+_audit_limit = HourlyLimit("Audit", MAX_AUDITS_PER_IP_PER_HOUR, MAX_AUDITS_PER_USER_PER_HOUR)
+_feedback_limit = HourlyLimit("Feedback", 30, MAX_FEEDBACK_PER_USER_PER_HOUR)
 
 
 @app.get("/")
@@ -70,8 +49,8 @@ def health_check():
 
 
 @app.post("/audit", response_model=AuditResponse)
-async def audit_repository(payload: AuditRequest, request: Request):
-    _check_audit_rate_limit(request)
+async def audit_repository(payload: AuditRequest, request: Request, uid: str | None = Depends(current_uid)):
+    _audit_limit.check(request, uid)
     audit_id = f"aud_{uuid.uuid4().hex[:12]}"
     async with _audit_semaphore:
         evidence = await fetch_repository_files(str(payload.repo_url))
@@ -99,8 +78,8 @@ async def audit_repository(payload: AuditRequest, request: Request):
 
 
 @app.post("/feedback", response_model=FeedbackResponse)
-def submit_feedback(payload: FeedbackRequest, request: Request):
-    _check_feedback_rate_limit(request)
+def submit_feedback(payload: FeedbackRequest, request: Request, uid: str | None = Depends(current_uid)):
+    _feedback_limit.check(request, uid)
     signal = record_feedback(payload)
     return FeedbackResponse(
         status="recorded",

@@ -1,7 +1,8 @@
 import { entrySchema, type Entry } from './audit'
 
-const key = 'repoarena.history.v1'
-export function loadHistory(): Entry[] {
+const historyKey = (uid?: string) => (uid ? 'repoarena.history.v1.' + uid : 'repoarena.history.v1')
+export function loadHistory(uid?: string): Entry[] {
+  const key = historyKey(uid)
   try {
     const values: unknown = JSON.parse(localStorage.getItem(key) || '[]')
     if (!Array.isArray(values)) return []
@@ -14,7 +15,8 @@ export function loadHistory(): Entry[] {
   }
 }
 
-export function writeHistory(items: Entry[]) {
+export function writeHistory(items: Entry[], uid?: string) {
+  const key = historyKey(uid)
   try {
     if (items.length) localStorage.setItem(key, JSON.stringify(items))
     else localStorage.removeItem(key)
