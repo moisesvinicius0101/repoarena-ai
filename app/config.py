@@ -13,8 +13,7 @@ GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1").str
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
 fallback_models_value = os.getenv(
     "GROQ_FALLBACK_MODELS",
-    "openai/gpt-oss-20b,llama-3.3-70b-versatile,meta-llama/llama-4-scout-17b-16e-instruct",
-
+    "openai/gpt-oss-20b,qwen/qwen3.8-27b",
 )
 GROQ_FALLBACK_MODELS = [m.strip() for m in fallback_models_value.split(",") if m.strip()]
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
@@ -33,6 +32,7 @@ LLM_RETRY_MAX_SECONDS = float(os.getenv("LLM_RETRY_MAX_SECONDS", "60"))
 LLM_MIN_INTERVAL_SECONDS = float(os.getenv("LLM_MIN_INTERVAL_SECONDS", "0.25"))
 LLM_MAX_CONCURRENT_REQUESTS = int(os.getenv("LLM_MAX_CONCURRENT_REQUESTS", "2"))
 LLM_CIRCUIT_COOLDOWN_SECONDS = float(os.getenv("LLM_CIRCUIT_COOLDOWN_SECONDS", "60"))
+LLM_DAILY_COOLDOWN_SECONDS = float(os.getenv("LLM_DAILY_COOLDOWN_SECONDS", "900"))
 LLM_MAX_INPUT_TOKENS_ESTIMATE = int(os.getenv("LLM_MAX_INPUT_TOKENS_ESTIMATE", "12000"))
 LLM_SECURITY_MAX_OUTPUT_TOKENS = int(os.getenv("LLM_SECURITY_MAX_OUTPUT_TOKENS", "2500"))
 LLM_ARCHITECT_MAX_OUTPUT_TOKENS = int(os.getenv("LLM_ARCHITECT_MAX_OUTPUT_TOKENS", "2500"))

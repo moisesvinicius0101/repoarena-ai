@@ -18,6 +18,7 @@ from app.config import (
     LLM_MIN_INTERVAL_SECONDS,
     LLM_MAX_CONCURRENT_REQUESTS,
     LLM_CIRCUIT_COOLDOWN_SECONDS,
+    LLM_DAILY_COOLDOWN_SECONDS,
     LLM_MAX_INPUT_TOKENS_ESTIMATE,
     LLM_SECURITY_MAX_OUTPUT_TOKENS,
     LLM_ARCHITECT_MAX_OUTPUT_TOKENS,
@@ -39,11 +40,24 @@ from app.github_client import RepositoryEvidence
 logger = logging.getLogger(__name__)
 _llm_semaphore = asyncio.Semaphore(max(1, LLM_MAX_CONCURRENT_REQUESTS))
 _shared_provider: GroqProvider | None = None
-_shared_provider_config: tuple[str, str, str] | None = None
-
-
-_shared_provider: GroqProvider | None = None
 _shared_provider_config: tuple[str, str, str, tuple[str, ...]] | None = None
+
+
+_REPORT_TYPES = {
+    SECURITY_SYSTEM_PROMPT: SecurityReport,
+    ARCHITECT_SYSTEM_PROMPT: ArchitectureReport,
+    RECRUITER_SYSTEM_PROMPT: RecruiterReport,
+}
+
+
+def _check_report(system_prompt: str, content: str) -> None:
+    """Raise ValueError if the content is not a valid report for this agent."""
+    parsed = json.loads(content)
+    if not isinstance(parsed, dict):
+        raise ValueError("response is not a JSON object")
+    report_type = _REPORT_TYPES.get(system_prompt)
+    if report_type is not None:
+        report_type.model_validate(parsed)
 
 
 def estimate_tokens(text: str) -> int:
@@ -69,6 +83,7 @@ def _get_provider() -> GroqProvider:
         min_interval_seconds=LLM_MIN_INTERVAL_SECONDS,
         circuit_cooldown_seconds=LLM_CIRCUIT_COOLDOWN_SECONDS,
         fallback_models=GROQ_FALLBACK_MODELS,
+        daily_cooldown_seconds=LLM_DAILY_COOLDOWN_SECONDS,
     )
     _shared_provider_config = config
     return _shared_provider
@@ -84,7 +99,16 @@ def _call_llm_sync(
         raise HTTPException(status_code=500, detail="AI provider is not configured.")
     try:
         active_provider = provider or _get_provider()
-        result = active_provider.generate(system_prompt, user_content, max_output_tokens)
+        if isinstance(active_provider, GroqProvider):
+            # Validating inside the provider lets a bad answer fall back to the next model.
+            result = active_provider.generate(
+                system_prompt,
+                user_content,
+                max_output_tokens,
+                validator=lambda content: _check_report(system_prompt, content),
+            )
+        else:
+            result = active_provider.generate(system_prompt, user_content, max_output_tokens)
         content = result.content
         parsed = json.loads(content)
         if not isinstance(parsed, dict):

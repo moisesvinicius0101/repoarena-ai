@@ -175,5 +175,62 @@ class GroqProviderTests(unittest.TestCase):
         self.assertGreaterEqual(completions.call_times[1] - completions.call_times[0], 0.04)
 
 
+class ModelFallbackTests(unittest.TestCase):
+    def make_provider(self, outcomes):
+        provider = GroqProvider(
+            api_key="test",
+            base_url="https://api.groq.com/openai/v1",
+            model="first",
+            fallback_models=["second"],
+            timeout_seconds=5,
+            max_retries=1,
+            min_interval_seconds=0,
+            circuit_cooldown_seconds=60,
+            daily_cooldown_seconds=900,
+        )
+        completions = FakeCompletions(outcomes)
+        provider._client = FakeClient(completions)
+        return provider, completions
+
+    def test_each_failure_type_falls_back_to_next_model(self):
+        request = httpx2.Request("POST", "https://api.groq.com")
+
+        def status_error(code):
+            response = httpx2.Response(code, request=request)
+            return APIStatusError("failed", response=response, body=None)
+
+        def validator(content):
+            if content != '{"ok": true}':
+                raise ValueError("bad schema")
+
+        failures = [
+            make_rate_limit_error(),
+            APITimeoutError(request),
+            status_error(400),
+            status_error(404),
+            status_error(413),
+            status_error(503),
+            "not json",
+            "",
+        ]
+        for failure in failures:
+            with self.subTest(failure=repr(failure)):
+                provider, completions = self.make_provider([failure, '{"ok": true}'])
+                result = provider.generate("system", "user", 100, validator=validator)
+                self.assertEqual(result.content, '{"ok": true}')
+                self.assertEqual(completions.calls, 2)
+
+    def test_exhausted_daily_quota_is_skipped_for_as_long_as_groq_asks(self):
+        limit = make_rate_limit_error(message="tokens per day (TPD). Please try again in 7m12s.")
+        provider, completions = self.make_provider([limit, "a", "b"])
+        clock = [100.0]
+        with patch("app.llm_provider.time.monotonic", side_effect=lambda: clock[0]):
+            provider.generate("system", "user", 100)
+            clock[0] += 120
+            self.assertEqual(provider.generate("system", "user", 100).content, "b")
+        self.assertEqual(completions.calls, 3)
+        self.assertEqual(provider._circuit_open_until["first"], 100.0 + 432)
+
+
 if __name__ == "__main__":
     unittest.main()

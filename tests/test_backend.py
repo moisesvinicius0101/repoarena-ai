@@ -283,6 +283,32 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 502)
 
 
+class AgentFallbackTests(unittest.TestCase):
+    def test_invalid_schema_falls_back_to_next_model(self):
+        from types import SimpleNamespace
+
+        from app.llm_provider import GroqProvider
+
+        answers = {"first": '{"summary": "no findings key"}', "second": json.dumps(SECURITY_REPORT)}
+
+        def create(**kwargs):
+            message = SimpleNamespace(content=answers[kwargs["model"]])
+            return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+        provider = GroqProvider(
+            api_key="test",
+            base_url="https://api.groq.com/openai/v1",
+            model="first",
+            fallback_models=["second"],
+            timeout_seconds=5,
+            min_interval_seconds=0,
+        )
+        provider._client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        with patch.object(agents, "GROQ_API_KEY", "test-key"):
+            parsed = agents._call_llm_sync(agents.SECURITY_SYSTEM_PROMPT, "user", provider)
+        self.assertEqual(parsed["summary"], SECURITY_REPORT["summary"])
+
+
 class AsyncAgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_shared_llm_semaphore_limits_concurrent_calls(self):
         import threading
