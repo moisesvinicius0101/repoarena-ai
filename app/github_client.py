@@ -143,7 +143,7 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
             except ValueError as exc:
                 raise HTTPException(status_code=502, detail="GitHub returned an invalid response.") from exc
 
-            if repo_data.get("private"):
+            if repo_data.get("private") or repo_data.get("visibility", "public") != "public":
                 raise HTTPException(status_code=404, detail="Repository not found or not public.")
 
             default_branch = repo_data.get("default_branch")
@@ -204,7 +204,10 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
                 if remaining <= 0:
                     break
                 raw_url = f"https://{RAW_HOST}/{full_name}/{quote(default_branch, safe='')}/{quote(path, safe='/')}"
-                file_resp = await client.get(raw_url)
+                # The raw content host serves public files. Never send the API token there.
+                raw_request = client.build_request("GET", raw_url)
+                raw_request.headers.pop("Authorization", None)
+                file_resp = await client.send(raw_request)
                 if file_resp.status_code == 200:
                     text = file_resp.text[:min(MAX_FILE_CHARS, remaining)]
                     if len(file_resp.text) > len(text):

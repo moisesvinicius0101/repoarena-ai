@@ -10,3 +10,4 @@ feedback_memory.db
 feedback_memory.db-shm
 feedback_memory.db-wal
 .DS_Store
+PRIVATE_DEPLOYMENT_NOTES.md

@@ -19,7 +19,7 @@ GROQ_FALLBACK_MODELS = [m.strip() for m in fallback_models_value.split(",") if m
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
 
 # Absolute paths keep storage and configuration stable under different launch directories.
-MEMORY_FILE = PROJECT_ROOT / "feedback_memory.db"
+MEMORY_FILE = Path(os.getenv("MEMORY_FILE", str(PROJECT_ROOT / "feedback_memory.db")))
 
 cors_origins_value = os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
 CORS_ALLOWED_ORIGINS = [origin.strip() for origin in cors_origins_value.split(",") if origin.strip()]
