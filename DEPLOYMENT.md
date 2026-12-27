@@ -1,31 +1,35 @@
 # Deployment
 
+## Free team preview
+
+Use Render Free for the FastAPI service and Vercel Hobby for the frontend where the account is eligible. Render Free has an ephemeral filesystem. SQLite rate counters and feedback can be lost on restart or redeploy. No persistent disk is provisioned by the Blueprint.
+
+Render sets `RENDER=true`, which enables API authentication by default. Set `API_ACCESS_TOKEN` to a randomly generated secret of at least 32 characters in Render's Environment panel. Set `REQUIRE_API_AUTH=true` explicitly if needed. The API rejects protected requests until the token is configured. Share the token privately with teammates. They enter it in Workspace settings in the frontend. It stays in browser memory until reload.
+
+The local file `.team-access-token` contains a generated token for this setup. It is ignored by Git and has restricted file permissions. Copy it directly into Render's secret field. Never commit it or paste it into chat.
+
+Set `GROQ_API_KEY` in Render and optionally `GITHUB_TOKEN` with minimal permissions. Set `CORS_ALLOWED_ORIGINS` to the exact Vercel production origin after deployment. Use `VITE_API_URL` for the Render origin in Vercel. Never put API secrets in `VITE_` variables.
+
+The backend start command is
+
+```sh
+uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+```
+
+This trusts forwarded headers. Confirm the ingress strips or replaces client-supplied forwarding headers. After authentication is configured, `/internal/proxy-check` returns the interpreted client IP to an authenticated caller. Compare it to your actual public IP and check how a deliberately supplied forwarding header is handled. Use trusted proxy ranges if Render supplies them.
+
+Enable Vercel Authentication under project Settings → Deployment Protection → All Deployments for team access. This protects Vercel URLs. Render still needs its own token.
+
+## Limits
+
+The SQLite rate limiter reserves requests atomically. Defaults are 10 audits per IP per hour, 20 globally per hour, 100 globally per day and 200 outbound model calls per day. Limits and feedback last only as long as the local filesystem on Free. They apply per instance and do not measure spending.
+
+Groq spending caps are organization wide and require a paid Groq tier and owner permissions. On Free, monitor usage and retain the application call limits. Do not upgrade without the account owner's decision.
+
 ## GitHub Actions
 
-The workflow in `.github/workflows/ci-cd.yml` runs backend and frontend tests and builds the frontend on pull requests and pushes to `main`. After both jobs pass on `main`, the deployment job can trigger Render and Vercel.
+CI runs backend tests, frontend tests and the Vite build on pull requests and pushes to main. Optional deployment hooks are configured as GitHub production environment secrets named `RENDER_DEPLOY_HOOK` and `VERCEL_DEPLOY_HOOK`. The workflow skips a provider if its hook is absent. Avoid enabling both hooks and automatic Git deployments.
 
-To enable deployment, create the hosting services first. In GitHub, open Settings → Environments → production and add the environment secrets `RENDER_DEPLOY_HOOK` and `VERCEL_DEPLOY_HOOK` using the deploy hook URLs from each provider. Keep these URLs private. The workflow skips each provider when its secret is absent.
+## Verification
 
-Disable the providers' automatic Git deployments if using these hooks so deployments run after CI succeeds. Configure the Vercel hook for the production branch. A successful hook request confirms the deployment was requested. Check the provider dashboard for its final status.
-
-## Backend on Render
-
-Create a Blueprint from `render.yaml`. The configuration uses a paid Starter web service and a 1 GB persistent disk for SQLite. Review the hosting charges before provisioning.
-
-Set `GROQ_API_KEY` in the service environment. Set `GITHUB_TOKEN` if available to increase GitHub API limits. Set `CORS_ALLOWED_ORIGINS` to the exact frontend origin once Vercel assigns it. Keep secrets in the hosting dashboard.
-
-The service listens on the platform's `PORT` and accepts forwarded client headers. Use the platform's reverse proxy as the only public entry point. The root endpoint returns the health status. SQLite is stored at `/var/data/feedback_memory.db` on the mounted disk. Run one instance with this disk configuration.
-
-The configured wildcard trusts forwarded headers from every peer. Before exposing the service, confirm the hosting proxy removes or replaces client-supplied forwarding headers and prevents direct access to the application port. If the platform provides trusted proxy IP ranges, use those in `--forwarded-allow-ips` instead. Otherwise clients may spoof their IP and bypass rate limits.
-
-The audit endpoint is public and consumes paid provider quota. Set provider spending limits where available and monitor usage. Per-IP limits are held in process memory and do not stop distributed abuse.
-
-## Frontend on Vercel
-
-Import the repository and select `frontend` as the root directory. The configuration sets the Vite build command and `dist` output directory. Use Node.js 24.15 or later in the 24 release line, or another version supported by the dependencies.
-
-Set `VITE_API_URL` to the public backend origin, including `https://` and without an endpoint path. Redeploy after changing this build variable. Add the production frontend origin to the backend's `CORS_ALLOWED_ORIGINS` and restart the backend. Preview deployments need their own allowed origins if used.
-
-## Smoke check
-
-Open the backend root and `/docs`, then open the frontend. Submit a public GitHub repository and confirm the report loads. Submit feedback on a finding and confirm it is recorded. Live audits require a valid Groq key and may take several minutes.
+Check the backend root for its online response. Open the frontend, enter the team token in Workspace settings, and submit an authorized public repository for a live audit. A live audit uses Groq quota.

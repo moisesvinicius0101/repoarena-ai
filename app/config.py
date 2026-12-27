@@ -17,6 +17,8 @@ fallback_models_value = os.getenv(
 )
 GROQ_FALLBACK_MODELS = [m.strip() for m in fallback_models_value.split(",") if m.strip()]
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
+API_ACCESS_TOKEN = os.getenv("API_ACCESS_TOKEN", "").strip()
+REQUIRE_API_AUTH = os.getenv("REQUIRE_API_AUTH", os.getenv("RENDER", "false")).lower() == "true"
 
 # Absolute paths keep storage and configuration stable under different launch directories.
 MEMORY_FILE = Path(os.getenv("MEMORY_FILE", str(PROJECT_ROOT / "feedback_memory.db")))
@@ -31,6 +33,7 @@ LLM_RETRY_INITIAL_SECONDS = float(os.getenv("LLM_RETRY_INITIAL_SECONDS", "1"))
 LLM_RETRY_MAX_SECONDS = float(os.getenv("LLM_RETRY_MAX_SECONDS", "60"))
 LLM_MIN_INTERVAL_SECONDS = float(os.getenv("LLM_MIN_INTERVAL_SECONDS", "0.25"))
 LLM_MAX_CONCURRENT_REQUESTS = int(os.getenv("LLM_MAX_CONCURRENT_REQUESTS", "2"))
+LLM_MAX_CALLS_PER_DAY = max(1, int(os.getenv("LLM_MAX_CALLS_PER_DAY", "200")))
 LLM_CIRCUIT_COOLDOWN_SECONDS = float(os.getenv("LLM_CIRCUIT_COOLDOWN_SECONDS", "60"))
 LLM_DAILY_COOLDOWN_SECONDS = float(os.getenv("LLM_DAILY_COOLDOWN_SECONDS", "900"))
 LLM_MAX_INPUT_TOKENS_ESTIMATE = int(os.getenv("LLM_MAX_INPUT_TOKENS_ESTIMATE", "12000"))
@@ -41,3 +44,6 @@ MAX_FILES_PER_AUDIT = int(os.getenv("MAX_FILES_PER_AUDIT", "10"))
 MAX_FILE_CHARS = int(os.getenv("MAX_FILE_CHARS", "3500"))
 MAX_CONTEXT_CHARS = int(os.getenv("MAX_CONTEXT_CHARS", "30000"))
 MAX_AUDITS_PER_IP_PER_HOUR = int(os.getenv("MAX_AUDITS_PER_IP_PER_HOUR", "10"))
+MAX_AUDITS_GLOBAL_PER_HOUR = max(1, int(os.getenv("MAX_AUDITS_GLOBAL_PER_HOUR", "20")))
+MAX_AUDITS_GLOBAL_PER_DAY = max(1, int(os.getenv("MAX_AUDITS_GLOBAL_PER_DAY", "100")))
+MAX_GITHUB_TREE_BYTES = max(1024, int(os.getenv("MAX_GITHUB_TREE_BYTES", "8388608")))

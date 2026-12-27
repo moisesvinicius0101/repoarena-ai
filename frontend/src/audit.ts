@@ -205,6 +205,10 @@ export function githubUrl(input: string) {
 }
 
 const base = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
+let accessToken = ''
+export function setApiAccessToken(value: string) {
+  accessToken = value.trim()
+}
 // Both AI stages can retry on the server. The browser submits each audit only once.
 function auditTimeoutMs() {
   const seconds = Number(import.meta.env.VITE_AUDIT_TIMEOUT_SECONDS)
@@ -257,7 +261,10 @@ async function post(path: '/audit' | '/feedback', payload: object, signal: Abort
   try {
     response = await fetch(base + path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}),
+      },
       body: JSON.stringify(payload),
       signal,
     })
@@ -274,6 +281,9 @@ async function post(path: '/audit' | '/feedback', payload: object, signal: Abort
     throw new Error(unavailable)
   }
   if (!response.ok) {
+    if (response.status === 401 && !accessToken) {
+      throw new Error('Enter your team access token in Workspace settings to use live audits.')
+    }
     const detail = z.object({ detail: z.string() }).safeParse(body)
     if (path === '/feedback' && detail.success && Object.hasOwn(feedbackErrors, detail.data.detail)) {
       throw new Error(feedbackErrors[detail.data.detail])

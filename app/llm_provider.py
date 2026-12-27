@@ -17,8 +17,17 @@ from openai import (
     RateLimitError,
 )
 
+from app.config import LLM_MAX_CALLS_PER_DAY
+from app.rate_limits import reserve_event
+from fastapi import HTTPException
+
 
 logger = logging.getLogger(__name__)
+def _reserve_provider_call() -> None:
+    try:
+        reserve_event("provider_call", "server", [(86400, LLM_MAX_CALLS_PER_DAY, False)])
+    except HTTPException as error:
+        raise ProviderError("AI provider daily call budget reached.", 429) from error
 
 
 class ProviderError(RuntimeError):
@@ -194,7 +203,10 @@ class GroqProvider:
                 )
             except ProviderError as error:
                 # A bad API key fails the same way on every model.
-                if error.public_detail == "AI provider authentication failed.":
+                if error.public_detail in {
+                    "AI provider authentication failed.",
+                    "AI provider daily call budget reached.",
+                }:
                     raise
                 logger.warning("Model %s failed: %s", model, error.public_detail)
                 failure = error
@@ -216,6 +228,7 @@ class GroqProvider:
         for attempt in range(self._max_retries):
             last_attempt = attempt + 1 >= self._max_retries
             self._wait_for_call_interval()
+            _reserve_provider_call()
             try:
                 completion = self._client.chat.completions.create(
                     model=model,

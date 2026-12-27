@@ -144,8 +144,17 @@ class FakeAsyncGitHubClient:
     async def __aexit__(self, exc_type, exc, tb):
         return False
 
-    async def get(self, *args, **kwargs):
-        return FakeAsyncGitHubClient.response
+    def build_request(self, method, url, **kwargs):
+        return github_client.httpx.Request(method, url, params=kwargs.get("params"))
+
+    async def send(self, request, **kwargs):
+        response = FakeAsyncGitHubClient.response
+        payload = response._payload
+        if isinstance(payload, Exception):
+            return github_client.httpx.Response(response.status_code, content=b"invalid json", request=request)
+        if payload is not None:
+            return github_client.httpx.Response(response.status_code, json=payload, request=request)
+        return github_client.httpx.Response(response.status_code, text=response.text, request=request)
 
 
 class GitHubApiTests(unittest.IsolatedAsyncioTestCase):

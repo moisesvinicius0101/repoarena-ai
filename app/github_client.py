@@ -12,6 +12,7 @@ from app.config import (
     MAX_CONTEXT_CHARS,
     MAX_FILE_CHARS,
     MAX_FILES_PER_AUDIT,
+    MAX_GITHUB_TREE_BYTES,
 )
 
 
@@ -94,7 +95,7 @@ def parse_github_url(repo_url: str) -> tuple[str, str]:
 
     owner, repo = parts
     repo = repo.removesuffix(".git")
-    if not OWNER_REPO_PATTERN.fullmatch(owner) or not re.fullmatch(r"^[A-Za-z0-9_.-]{1,100}$", repo):
+    if repo in {".", ".."} or not OWNER_REPO_PATTERN.fullmatch(owner) or not re.fullmatch(r"^[A-Za-z0-9_.-]{1,100}$", repo):
         raise HTTPException(status_code=422, detail="Invalid GitHub repository URL.")
     return owner, repo
 
@@ -123,6 +124,32 @@ def _raise_github_error(response: httpx.Response) -> None:
         raise HTTPException(status_code=502, detail="GitHub is temporarily unavailable.")
 
 
+async def _bounded_get(
+    client: httpx.AsyncClient,
+    request: httpx.Request,
+    limit: int,
+    *,
+    allow_truncation: bool = False,
+) -> tuple[httpx.Response, bool]:
+    """Read at most limit bytes from a GitHub response and always close the stream."""
+    response = await client.send(request, stream=True)
+    data = bytearray()
+    truncated = False
+    try:
+        if response.status_code == 200:
+            async for chunk in response.aiter_bytes(chunk_size=8192):
+                available = limit - len(data)
+                data.extend(chunk[:available])
+                if len(chunk) > available:
+                    if not allow_truncation:
+                        raise HTTPException(status_code=422, detail="Repository response is too large to audit safely.")
+                    truncated = True
+                    break
+        return httpx.Response(response.status_code, content=bytes(data), request=request), truncated
+    finally:
+        await response.aclose()
+
+
 async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
     owner, repo = parse_github_url(repo_url)
     full_name = f"{owner}/{repo}"
@@ -131,10 +158,10 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
     try:
         async with httpx.AsyncClient(
             timeout=GITHUB_REQUEST_TIMEOUT_SECONDS,
-            headers=_github_headers(),
+            headers={**_github_headers(), "Accept-Encoding": "identity"},
             follow_redirects=False,
         ) as client:
-            repo_resp = await client.get(repo_endpoint)
+            repo_resp, _ = await _bounded_get(client, client.build_request("GET", repo_endpoint), 131072)
             _raise_github_error(repo_resp)
             if repo_resp.status_code != 200:
                 raise HTTPException(status_code=502, detail="Failed to reach GitHub.")
@@ -151,7 +178,9 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
                 raise HTTPException(status_code=502, detail="GitHub returned an invalid repository response.")
 
             tree_endpoint = f"https://{API_HOST}/repos/{full_name}/git/trees/{quote(default_branch, safe='')}"
-            tree_resp = await client.get(tree_endpoint, params={"recursive": "1"})
+            tree_resp, _ = await _bounded_get(
+                client, client.build_request("GET", tree_endpoint, params={"recursive": "1"}), MAX_GITHUB_TREE_BYTES
+            )
             _raise_github_error(tree_resp)
             if tree_resp.status_code != 200:
                 raise HTTPException(status_code=502, detail="Could not read repository file tree.")
@@ -207,10 +236,13 @@ async def fetch_repository_files(repo_url: str) -> RepositoryEvidence:
                 # The raw content host serves public files. Never send the API token there.
                 raw_request = client.build_request("GET", raw_url)
                 raw_request.headers.pop("Authorization", None)
-                file_resp = await client.send(raw_request)
+                char_limit = min(MAX_FILE_CHARS, remaining)
+                file_resp, byte_truncated = await _bounded_get(
+                    client, raw_request, char_limit * 4 + 4, allow_truncation=True
+                )
                 if file_resp.status_code == 200:
-                    text = file_resp.text[:min(MAX_FILE_CHARS, remaining)]
-                    if len(file_resp.text) > len(text):
+                    text = file_resp.text[:char_limit]
+                    if byte_truncated or len(file_resp.text) > len(text):
                         truncated_files.append(path)
                         text = text[:text.rfind("\n") + 1] or text
                     analyzed_files.append(path)

@@ -21,6 +21,7 @@ import {
   recruiterReport,
   runAudit,
   sendVote,
+  setApiAccessToken,
   voteKey,
 } from './audit'
 import { addReport, loadHistory, writeHistory } from './history'
@@ -75,6 +76,7 @@ export function App() {
   const { page } = route
   const [popup, setPopup] = useState<Popup>()
   const [url, setUrl] = useState('')
+  const [accessToken, setAccessToken] = useState('')
   const [request, setRequest] = useState<AbortController>()
   const [failure, setFailure] = useState('')
   const [notice, setNotice] = useState('')
@@ -538,6 +540,20 @@ export function App() {
                   )}
                   {page === 'settings' && (
                     <>
+                      <h3>Team access</h3>
+                      <p>Enter the access token supplied by your team administrator. It is kept only until this page is reloaded.</p>
+                      <label>
+                        API access token
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          value={accessToken}
+                          onChange={(event) => {
+                            setAccessToken(event.target.value)
+                            setApiAccessToken(event.target.value)
+                          }}
+                        />
+                      </label>
                       <h3>Local workspace</h3>
                       <p>
                         This browser keeps your audit reports until you clear them or run out of storage.
