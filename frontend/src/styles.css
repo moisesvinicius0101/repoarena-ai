@@ -2002,3 +2002,16 @@ select {
     transition: none !important;
   }
 }
+
+input[type='password'] {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--purple);
+  border-radius: 8px;
+}
+input[type='password']:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+}
