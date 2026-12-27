@@ -281,10 +281,10 @@ async function post(path: '/audit' | '/feedback', payload: object, signal: Abort
     throw new Error(unavailable)
   }
   if (!response.ok) {
-    if (response.status === 401 && !accessToken) {
-      throw new Error('Enter your team access token in Workspace settings to use live audits.')
-    }
     const detail = z.object({ detail: z.string() }).safeParse(body)
+    if (response.status === 401 && detail.success && detail.data.detail === 'A valid access token is required.') {
+      throw new Error('Enter a valid team access token in Workspace settings to use live audits.')
+    }
     if (path === '/feedback' && detail.success && Object.hasOwn(feedbackErrors, detail.data.detail)) {
       throw new Error(feedbackErrors[detail.data.detail])
     }
